@@ -1,11 +1,11 @@
-from fastapi import FastAPI, Depends, HTTPException, status
+from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
-from pydantic import BaseModel
-from typing import Optional
+from pydantic import BaseModel, EmailStr, Field
 import json
 
+from config import settings
 from database import get_db, User, ResearchHistory, create_tables
 from auth import (
     hash_password, verify_password,
@@ -14,12 +14,11 @@ from auth import (
 from tasks import research_agent_task
 import redis
 
-# Create tables on startup
 app = FastAPI(title="AI Research Agent API")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
+    allow_origins=settings.cors_origin_list,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -28,16 +27,16 @@ app.add_middleware(
 # Create tables on startup
 create_tables()
 
-redis_client = redis.Redis(host='localhost', port=6379, db=0)
+redis_client = redis.Redis.from_url(settings.redis_url)
 
 # ---- SCHEMAS ----
 class UserSignup(BaseModel):
-    username: str
-    email: str
-    password: str
+    username: str = Field(min_length=3, max_length=50)
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=72)  # bcrypt caps at 72 bytes
 
 class ResearchRequest(BaseModel):
-    query: str
+    query: str = Field(min_length=3, max_length=500)
 
 class TaskResponse(BaseModel):
     task_id: str
@@ -57,7 +56,7 @@ def signup(user_data: UserSignup, db: Session = Depends(get_db)):
             status_code=400,
             detail="Username already taken"
         )
-    
+
     # Check if email exists
     existing_email = db.query(User).filter(
         User.email == user_data.email
@@ -67,7 +66,7 @@ def signup(user_data: UserSignup, db: Session = Depends(get_db)):
             status_code=400,
             detail="Email already registered"
         )
-    
+
     # Create new user
     new_user = User(
         username=user_data.username,
@@ -77,7 +76,7 @@ def signup(user_data: UserSignup, db: Session = Depends(get_db)):
     db.add(new_user)
     db.commit()
     db.refresh(new_user)
-    
+
     # Return token immediately after signup
     token = create_access_token({"sub": new_user.username})
     return {
@@ -95,13 +94,13 @@ def login(
     user = db.query(User).filter(
         User.username == form_data.username
     ).first()
-    
+
     if not user or not verify_password(form_data.password, user.hashed_password):
         raise HTTPException(
             status_code=401,
             detail="Incorrect username or password"
         )
-    
+
     token = create_access_token({"sub": user.username})
     return {
         "access_token": token,
@@ -125,18 +124,19 @@ def start_research(
     db: Session = Depends(get_db)
 ):
     task = research_agent_task.delay(request.query)
-    
-    # Save to history immediately with pending status
+
+    # Save to history immediately with pending status, keyed by task_id so the
+    # result can be matched back to this exact row later.
     history = ResearchHistory(
         user_id=current_user.id,
+        task_id=task.id,
         query=request.query,
         result="pending",
         sources="[]"
     )
     db.add(history)
     db.commit()
-    db.refresh(history)
-    
+
     return TaskResponse(
         task_id=task.id,
         status="queued",
@@ -149,31 +149,36 @@ def get_result(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    # Only let a user poll their own tasks.
+    history = db.query(ResearchHistory).filter(
+        ResearchHistory.task_id == task_id,
+        ResearchHistory.user_id == current_user.id
+    ).first()
+    if history is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+
     task = research_agent_task.AsyncResult(task_id)
-    
-    if task.state == "PENDING":
-        return {"task_id": task_id, "status": "pending"}
-    elif task.state == "SUCCESS":
+
+    if task.state == "SUCCESS":
         result_data = task.result
-        
-        # Update history with result
-        history = db.query(ResearchHistory).filter(
-            ResearchHistory.user_id == current_user.id,
-            ResearchHistory.query == result_data.get("query", "")
-        ).order_by(ResearchHistory.created_at.desc()).first()
-        
-        if history:
-            history.result = result_data.get("result", "")
-            history.sources = json.dumps(result_data.get("sources", []))
-            db.commit()
-        
+
+        # Update this task's own row — matching on task_id, not on the query
+        # text, so repeating a query no longer overwrites the earlier result.
+        history.result = result_data.get("result", "")
+        history.sources = json.dumps(result_data.get("sources", []))
+        db.commit()
+
         return {
             "task_id": task_id,
             "status": "completed",
             "result": result_data
         }
     elif task.state == "FAILURE":
+        history.result = "failed"
+        db.commit()
         return {"task_id": task_id, "status": "failed"}
+    elif task.state == "PENDING":
+        return {"task_id": task_id, "status": "pending"}
     else:
         return {"task_id": task_id, "status": "running"}
 
@@ -184,9 +189,9 @@ def get_history(
 ):
     history = db.query(ResearchHistory).filter(
         ResearchHistory.user_id == current_user.id,
-        ResearchHistory.result != "pending"
+        ResearchHistory.result.notin_(["pending", "failed"])
     ).order_by(ResearchHistory.created_at.desc()).limit(20).all()
-    
+
     return [
         {
             "id": h.id,
@@ -203,5 +208,5 @@ def health_check():
     try:
         redis_client.ping()
         return {"status": "healthy", "redis": "connected"}
-    except:
+    except redis.RedisError:
         return {"status": "unhealthy", "redis": "disconnected"}

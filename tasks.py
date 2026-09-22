@@ -1,19 +1,17 @@
 from celery import Celery
 from groq import Groq
 from ddgs import DDGS
-from dotenv import load_dotenv
-import os
 
-load_dotenv()
+from config import settings
 
 # Connect Celery to Redis
 celery_app = Celery(
     "research_tasks",
-    broker="redis://localhost:6379/0",      # Redis as message queue
-    backend="redis://localhost:6379/0"      # Redis stores results too
+    broker=settings.redis_url,      # Redis as message queue
+    backend=settings.redis_url      # Redis stores results too
 )
 
-client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+client = Groq(api_key=settings.groq_api_key)
 
 # ---- CELERY TASKS ----
 # The @celery_app.task decorator makes this run in background

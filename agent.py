@@ -1,19 +1,19 @@
 from groq import Groq
 from ddgs import DDGS
-from dotenv import load_dotenv
-import os
+import ast
 import json
+import operator
 
-load_dotenv()
+from config import settings
 
-client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+client = Groq(api_key=settings.groq_api_key)
 
 # ---- DEFINE TOOLS ----
 # These are the actions the agent can take
 
 def search_web(query: str) -> str:
     """Search the web and return results"""
-    print(f"  🔍 Searching web for: '{query}'")
+    print(f"  [search] Searching web for: '{query}'")
     with DDGS() as ddgs:
         results = list(ddgs.text(query, max_results=3))
     
@@ -28,7 +28,7 @@ def search_web(query: str) -> str:
 
 def summarise_text(text: str) -> str:
     """Summarise a long text into key points"""
-    print(f"  📝 Summarising text...")
+    print(f"  [summarise] Summarising text...")
     response = client.chat.completions.create(
         model="llama-3.3-70b-versatile",
         messages=[
@@ -45,14 +45,58 @@ def summarise_text(text: str) -> str:
     )
     return response.choices[0].message.content
 
+# Only these node types and operators are allowed through the evaluator below.
+# Anything else — names, calls, attribute access, subscripts — is rejected.
+_ALLOWED_OPERATORS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.FloorDiv: operator.floordiv,
+    ast.Mod: operator.mod,
+    ast.Pow: operator.pow,
+    ast.USub: operator.neg,
+    ast.UAdd: operator.pos,
+}
+
+def _eval_node(node):
+    """Recursively evaluate a whitelisted arithmetic AST node."""
+    if isinstance(node, ast.Constant):
+        if isinstance(node.value, (int, float)):
+            return node.value
+        raise ValueError("only numeric literals are allowed")
+    if isinstance(node, ast.BinOp):
+        op = _ALLOWED_OPERATORS.get(type(node.op))
+        if op is None:
+            raise ValueError(f"operator not allowed: {type(node.op).__name__}")
+        left, right = _eval_node(node.left), _eval_node(node.right)
+        # A short expression can still be ruinously expensive: 9**9**9 is seven
+        # characters and would pin a worker computing a 369-million-digit int.
+        if isinstance(node.op, ast.Pow) and (abs(right) > 64 or abs(left) > 10**6):
+            raise ValueError("exponent out of supported range")
+        return op(left, right)
+    if isinstance(node, ast.UnaryOp):
+        op = _ALLOWED_OPERATORS.get(type(node.op))
+        if op is None:
+            raise ValueError(f"operator not allowed: {type(node.op).__name__}")
+        return op(_eval_node(node.operand))
+    raise ValueError(f"expression element not allowed: {type(node).__name__}")
+
 def calculate(expression: str) -> str:
-    """Safely evaluate a math expression"""
-    print(f"  🧮 Calculating: {expression}")
+    """Evaluate a math expression without exposing the Python interpreter.
+
+    The agent's input is LLM-generated, so eval() is not an option here — not
+    even with a cleared __builtins__, which is a well-known bypassable sandbox.
+    """
+    print(f"  [calc] Calculating: {expression}")
+    if len(expression) > 100:
+        return "Expression too long"
     try:
-        result = eval(expression, {"__builtins__": {}}, {})
-        return str(result)
-    except:
-        return "Could not calculate that expression"
+        # Reject anything that is not a single arithmetic expression.
+        tree = ast.parse(expression, mode="eval")
+        return str(_eval_node(tree.body))
+    except (SyntaxError, ValueError, ArithmeticError, TypeError) as exc:
+        return f"Could not calculate that expression: {exc}"
 
 # Tool registry — maps tool names to functions
 TOOLS = {
@@ -94,7 +138,7 @@ Always respond with valid JSON only. No extra text.
 # ---- THE AGENT LOOP ----
 def run_agent(user_goal: str, max_steps: int = 8):
     print(f"\n{'='*60}")
-    print(f"🤖 Agent Goal: {user_goal}")
+    print(f"Agent Goal: {user_goal}")
     print(f"{'='*60}\n")
     
     # Conversation history for the agent
@@ -145,13 +189,13 @@ def run_agent(user_goal: str, max_steps: int = 8):
         action = action_data.get("action", "")
         action_input = action_data.get("input", "")
         
-        print(f"💭 Thought: {thought}")
-        print(f"⚡ Action: {action}")
+        print(f"Thought: {thought}")
+        print(f"Action: {action}")
         
         # Check if agent is done
         if action == "final_answer":
             print(f"\n{'='*60}")
-            print(f"✅ Final Answer:")
+            print(f"Final Answer:")
             print(f"{action_input}")
             print(f"{'='*60}\n")
             return action_input
@@ -173,6 +217,14 @@ def run_agent(user_goal: str, max_steps: int = 8):
     
     print("Max steps reached")
 
-# ---- TEST THE AGENT ----
-# run_agent("Research the topic of quantum computing and give me a summary of what it is and its main applications")
-run_agent("What is the current state of AI in 2025 and how many parameters does GPT-4 have? Also calculate 1000000 * 0.0001")
+# ---- RUN THE AGENT ----
+# Guarded so that importing this module (for tests, or from another module)
+# does not fire live Groq and DuckDuckGo calls.
+if __name__ == "__main__":
+    import sys
+
+    goal = " ".join(sys.argv[1:]) or (
+        "What is the current state of AI in 2025 and how many parameters "
+        "does GPT-4 have? Also calculate 1000000 * 0.0001"
+    )
+    run_agent(goal)
