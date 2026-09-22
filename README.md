@@ -1,164 +1,186 @@
+<div align="center">
+
 # 🤖 AI Research Agent
 
-An AI-powered research service that searches the web, summarises findings with an LLM, and
-returns a structured report with sources — delivered through a JWT-authenticated FastAPI
-backend, a Celery/Redis task queue, and a React dashboard.
+**Ask a question. Get a sourced briefing in under a minute.**
 
-**▶ Live demo: https://ai-research-agent-omega-ten.vercel.app**
+A full-stack research assistant that searches the web, summarises the findings with an LLM,
+and returns a readable report with its sources — behind JWT auth, an async task queue, and a
+reading-first React interface.
 
-![Tech Stack](https://img.shields.io/badge/Python-3.12-blue) ![FastAPI](https://img.shields.io/badge/FastAPI-0.135-green) ![React](https://img.shields.io/badge/React-18-61dafb) ![Groq](https://img.shields.io/badge/LLM-Groq-orange)
+### [**▶ Try the live demo**](https://ai-research-agent-omega-ten.vercel.app)
+
+<sub>No setup, no card — create an account and run a query.</sub>
+
+<br>
+
+[![Live](https://img.shields.io/badge/demo-live-0f6b6b?style=flat-square)](https://ai-research-agent-omega-ten.vercel.app)
+[![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.135-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![React](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
+[![Vite](https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite&logoColor=white)](https://vite.dev/)
+[![Postgres](https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![Celery](https://img.shields.io/badge/Celery-37814A?style=flat-square&logo=celery&logoColor=white)](https://docs.celeryq.dev/)
+[![Groq](https://img.shields.io/badge/LLM-Groq-F55036?style=flat-square)](https://groq.com/)
+[![License](https://img.shields.io/badge/license-MIT-black?style=flat-square)](LICENSE)
+
+</div>
+
+---
+
+## 📋 Contents
+
+| | |
+|---|---|
+| [What it does](#-what-it-does) | The flow, end to end |
+| [Features](#-features) | What is actually built |
+| [Architecture](#%EF%B8%8F-architecture) | How the pieces fit |
+| [Tech stack](#%EF%B8%8F-tech-stack) | Every dependency and why |
+| [Run it locally](#-run-it-locally) | Four steps |
+| [Deployment](#%EF%B8%8F-deployment) | Two run modes, one codebase |
+| [Engineering notes](#-engineering-notes) | The decisions worth defending |
+| [Tests](#-tests) | What is covered |
+| [Roadmap](#-roadmap) | What is next |
 
 ---
 
 ## 🎯 What it does
 
-A user submits a research query → the request is queued to a background worker → the worker
-searches the web, feeds the results to an LLM via Groq, and returns a markdown summary
-with source links → the frontend polls for the result and renders it. Every query is stored
-against the user's account and browsable from a history panel.
+```
+You type a question
+      ↓
+FastAPI accepts it and returns a task id immediately
+      ↓
+A worker searches the web (DuckDuckGo, top 3 results)
+      ↓
+Groq summarises the findings into structured markdown
+      ↓
+The report lands in your history, with every source linked
+```
+
+The request never blocks: an LLM round-trip takes seconds, so the API hands back a
+`task_id` and the frontend polls for the result while showing honest progress.
 
 ---
 
 ## ✨ Features
 
-- 🔍 **Web-backed research** — live DuckDuckGo search feeding an LLM summariser
-- ⚡ **Async task queue** — requests are offloaded to Celery workers over Redis, so the API
-  stays responsive and multiple users can research concurrently
-- 🔐 **JWT authentication** — bcrypt-hashed passwords, bearer-token protected endpoints
-- 💬 **Per-user history** — every query and result persisted to PostgreSQL
-- 📋 **Sourced reports** — markdown rendered with numbered source notes in the margin
-- 🎙️ **Voice input** — dictate a question via the Web Speech API where the browser supports it
-- ⌨️ **Command palette** — Ctrl/⌘+K to jump to any past report or start new research
-- 🌗 **Light and dark themes** — follows the system setting, no flash on load
-- 📱 **Responsive** — a three-column reading layout on desktop, single column on mobile
-- ♿ **Keyboard accessible** — visible focus, landmarks, live regions, reduced-motion support
+|  | Feature | Detail |
+|---|---|---|
+| 🔍 | **Web-backed research** | Live search feeding an LLM summariser — not the model's memory |
+| ⚡ | **Async task queue** | Celery over Redis, so the API stays responsive under concurrent users |
+| 🔐 | **JWT authentication** | bcrypt-hashed passwords, bearer-token protected endpoints |
+| 💬 | **Per-user history** | Every report persisted to PostgreSQL and browsable from the sidebar |
+| 📚 | **Sourced reports** | Markdown rendered with numbered source notes in the margin |
+| 🎙️ | **Voice input** | Dictate a question via the Web Speech API, where the browser supports it |
+| ⌨️ | **Command palette** | <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>K</kbd> to jump to any past report |
+| 🌗 | **Light & dark themes** | Follows the system setting, with no flash on load |
+| ♿ | **Accessible** | Visible focus, landmarks, live regions, reduced-motion support |
 
-### Also in this repo (standalone, not yet wired into the live request path)
+<details>
+<summary><b>Also in this repo — standalone learning modules</b> (click to expand)</summary>
 
-These were built while learning the underlying techniques. They run on their own and are
-**not** called by the `/research` endpoint:
+<br>
 
-- `agent.py` — an autonomous agent with a hand-written ReAct loop (thought → action →
-  observation), a tool registry, and a sandboxed calculator
-- `rag_production.py` — a RAG pipeline with recursive chunking, persistent ChromaDB storage,
-  and similarity-scored retrieval
-- `rag.py`, `embeddings.py`, `structured.py`, `chat.py`, `main.py` — smaller focused examples
+These were written while learning the underlying techniques. They run on their own and are
+**not** called by the `/research` endpoint — stated plainly so the repo does not overclaim:
+
+| File | Demonstrates |
+|---|---|
+| `agent.py` | An autonomous agent with a hand-written ReAct loop, a tool registry, and an AST-sandboxed calculator |
+| `rag_production.py` | A RAG pipeline: recursive chunking, persistent ChromaDB, similarity-scored retrieval |
+| `rag.py` | Basic retrieve → stuff context → grounded answer |
+| `embeddings.py` | Sentence-Transformers + vector similarity search |
+| `structured.py` | Pydantic schema → JSON mode → validated typed output |
+| `chat.py` | Multi-turn conversation memory |
+| `main.py` | A first LLM call: tokens, temperature, system prompts |
+
+They need extra dependencies: `pip install -r requirements-rag.txt`
+
+</details>
 
 ---
 
 ## 🏗️ Architecture
 
 ```
-┌─────────────────────────────────┐
-│         React Frontend          │
-│   Auth + Search + History       │
-└──────────────┬──────────────────┘
-               │ HTTP (JWT bearer)
-┌──────────────▼──────────────────┐
-│         FastAPI Backend         │
-│  /signup /login /research       │
-│  /result /history /health       │
-└───────┬─────────────────┬───────┘
-        │                 │
-┌───────▼───────┐  ┌──────▼────────┐
-│  PostgreSQL   │  │ Celery + Redis│
-│ users/history │  │  background   │
-└───────────────┘  └──────┬────────┘
-                          │
-                   ┌──────▼────────┐
-                   │ DDGS + Groq   │
-                   │ search + LLM  │
-                   └───────────────┘
+┌──────────────────────────────────────────┐
+│            React Frontend                │
+│   Auth · Composer · Report · History     │
+└────────────────────┬─────────────────────┘
+                     │ HTTPS + JWT bearer
+┌────────────────────▼─────────────────────┐
+│            FastAPI Backend               │
+│  /signup /login /me                      │
+│  /research /result/{id} /history /health │
+└──────┬──────────────────────┬────────────┘
+       │                      │
+┌──────▼───────┐      ┌───────▼───────────┐
+│  PostgreSQL  │      │  Celery + Redis   │
+│ users·history│      │ background worker │
+└──────────────┘      └───────┬───────────┘
+                              │
+                      ┌───────▼───────────┐
+                      │  DDGS  +  Groq    │
+                      │ search + summarise│
+                      └───────────────────┘
 ```
 
 ---
 
-## 🛠️ Tech Stack
+## 🛠️ Tech stack
 
 | Layer | Technology |
 |---|---|
-| Frontend | React 18, Vite, React Router, TanStack Query, Tailwind CSS v4, Radix UI |
-| Frontend (content) | react-markdown + remark-gfm + rehype-sanitize, cmdk, sonner, lucide-react |
-| Backend | FastAPI, Python 3.12 |
-| Database | PostgreSQL, SQLAlchemy |
-| Auth | JWT (python-jose), bcrypt via passlib |
-| Task Queue | Celery, Redis |
-| AI/LLM | Groq (`openai/gpt-oss-120b` by default, set via `GROQ_MODEL`) |
-| Vector DB | ChromaDB |
-| Embeddings | Sentence Transformers (all-MiniLM-L6-v2) |
-| Web Search | DDGS (DuckDuckGo Search) |
-| Testing | pytest |
+| **Frontend** | React 18, Vite, React Router, TanStack Query, Tailwind CSS v4, Radix UI |
+| **Frontend content** | react-markdown + remark-gfm + rehype-sanitize, cmdk, sonner, lucide-react |
+| **Backend** | FastAPI, Python 3.12, Pydantic v2, pydantic-settings |
+| **Database** | PostgreSQL, SQLAlchemy 2 |
+| **Auth** | JWT (python-jose), bcrypt via passlib |
+| **Task queue** | Celery, Redis |
+| **LLM** | Groq (`openai/gpt-oss-120b` by default, set via `GROQ_MODEL`) |
+| **Web search** | DDGS (DuckDuckGo) |
+| **RAG modules** | ChromaDB, Sentence Transformers (`all-MiniLM-L6-v2`) |
+| **Testing** | pytest |
 
 ---
 
-## 📁 Project Structure
+## 🚀 Run it locally
 
-```
-ai-research-agent/
-├── frontend/              # React + Vite dashboard ("Reading Room" UI)
-│   ├── AUDIT.md           # Pre-redesign baseline
-│   └── src/
-│       ├── App.jsx        # Router + providers
-│       ├── styles/        # tokens.css, global.css, prose.css
-│       ├── api/           # axios client, interceptors, endpoint wrappers
-│       ├── hooks/         # auth, task polling, history, speech, theme
-│       ├── components/    # layout, composer, report, palette
-│       ├── pages/         # login, signup, new, task, saved report, 404
-│       └── lib/           # source URLs, date grouping, markdown export
-├── api.py                 # FastAPI app and endpoints
-├── auth.py                # Password hashing, JWT issue/verify
-├── database.py            # SQLAlchemy models and session
-├── config.py              # Settings loaded from environment
-├── tasks.py               # Celery background tasks
-├── agent.py               # Autonomous agent with ReAct loop (standalone)
-├── rag_production.py      # RAG pipeline (standalone)
-├── embeddings.py          # Vector search (standalone)
-├── structured.py          # Structured output with Pydantic (standalone)
-├── chat.py                # Multi-turn conversation (standalone)
-├── main.py                # First LLM API call (standalone)
-├── test_agent.py          # pytest unit tests
-├── test_api.py            # Manual end-to-end check
-├── .env.example           # Template for required env vars
-└── requirements.txt       # Python dependencies
-```
+**Prerequisites** — Python 3.12+, Node 18+, PostgreSQL, Redis, and a free
+[Groq API key](https://console.groq.com).
 
----
-
-## 🚀 Getting Started
-
-### Prerequisites
-- Python 3.12+
-- Node.js 18+
-- Redis running locally
-- PostgreSQL running locally, with a `research_agent` database
-- Groq API key (free at [console.groq.com](https://console.groq.com))
-
-### 1. Clone the repository
 ```bash
 git clone https://github.com/Mohit-Kumar-Thakur/ai-research-agent.git
 cd ai-research-agent
 ```
 
-### 2. Set up the Python environment
+<details open>
+<summary><b>1 · Python environment</b></summary>
+
 ```bash
 python -m venv venv
 venv\Scripts\activate        # Windows
-source venv/bin/activate     # Mac/Linux
+source venv/bin/activate     # macOS / Linux
 pip install -r requirements.txt
 ```
 
-### 3. Configure environment variables
+</details>
+
+<details open>
+<summary><b>2 · Environment variables</b></summary>
+
 ```bash
 cp .env.example .env
 ```
 
-Then fill in `.env`. Generate a signing key rather than inventing one:
+Generate a signing key rather than inventing one:
 
 ```bash
 python -c "import secrets; print(secrets.token_hex(32))"
 ```
 
-```
+```ini
 GROQ_API_KEY=your-groq-key
 GROQ_MODEL=openai/gpt-oss-120b
 SECRET_KEY=the-generated-hex-string
@@ -167,155 +189,195 @@ REDIS_URL=redis://localhost:6379/0
 CORS_ORIGINS=http://localhost:3000
 ```
 
-> **Model availability:** Groq retires hosted models periodically, and this project
-> originally targeted `llama-3.3-70b-versatile`, which is no longer served. The model id is
-> configurable through `GROQ_MODEL` for that reason. To see what your key can use:
->
-> ```bash
-> python -c "import os; from groq import Groq; print(*[m.id for m in Groq(api_key=os.environ['GROQ_API_KEY']).models.list().data], sep='
-')"
-> ```
+> [!WARNING]
+> **Groq retires hosted models.** This project originally targeted
+> `llama-3.3-70b-versatile`, which is no longer served — hence the configurable `GROQ_MODEL`.
+> If a model id stops working, list what your key can actually reach with
+> `Groq(api_key=...).models.list()` and set `GROQ_MODEL` to one of them.
 
-> **Note:** earlier commits in this repository contained a hardcoded database password and
-> JWT signing key. Both have been revoked and replaced with environment variables. If you
-> forked this repo before that change, rotate your own credentials — anything committed to
-> git history should be treated as public.
+> [!CAUTION]
+> Early commits in this repository contained a hardcoded database password and JWT signing
+> key. Both have been revoked and moved to environment variables. If you forked before that
+> change, rotate your own credentials — anything committed to git history is public.
 
-### 4. Start Redis
-```bash
-redis-cli ping   # should return PONG
+</details>
+
+<details>
+<summary><b>3 · Database</b></summary>
+
+Create the database; the tables are created on first start.
+
+```sql
+CREATE DATABASE research_agent;
 ```
 
-### 5. Start the backend services
+</details>
 
-**Terminal 1 — FastAPI:**
+<details open>
+<summary><b>4 · Start the services</b> (three terminals)</summary>
+
 ```bash
+# 1 — API
 uvicorn api:app --reload
-```
 
-**Terminal 2 — Celery Worker:**
-```bash
+# 2 — Celery worker  (--pool=solo is required on Windows)
 celery -A tasks worker --loglevel=info --pool=solo
+
+# 3 — Frontend
+cd frontend && npm install && npm run dev
 ```
 
-### 6. Start the frontend
+</details>
 
-**Terminal 3:**
-```bash
-cd frontend
-cp .env.example .env     # optional; defaults to http://localhost:8000
-npm install
-npm run dev
-```
-
-### 7. Open the app
-Go to [http://localhost:3000](http://localhost:3000), create an account, and run a query.
+**Open [localhost:3000](http://localhost:3000)** and create an account.
+Interactive API docs live at [localhost:8000/docs](http://localhost:8000/docs).
 
 ---
 
-## 🧪 Running Tests
+## ☁️ Deployment
+
+Live on Vercel as two projects — the Vite frontend, and FastAPI as a Python serverless
+function — against a free-tier Neon Postgres.
+
+**The interesting constraint:** Vercel has no always-on process, so a Celery worker cannot
+run there. A queued task would never be consumed and every request would hang at `pending`.
+
+Rather than fork the codebase, the pipeline lives in `research.run_research` and a single
+setting chooses how it is scheduled:
+
+| `RESEARCH_MODE` | Where | Behaviour |
+|---|---|---|
+| `queue` *(default)* | local | `/research` hands off to a Celery worker over Redis |
+| `inline` | Vercel | `/research` runs the pipeline in-request and stores the finished row |
+
+Both paths execute **identical code** and return **identical response shapes**, so the
+frontend is unchanged between them. A live run takes roughly 7 seconds.
+
+<details>
+<summary><b>Environment variables per project</b></summary>
+
+<br>
+
+**API project** — `GROQ_API_KEY`, `GROQ_MODEL`, `SECRET_KEY`, `DATABASE_URL` (injected by the
+Neon integration), `RESEARCH_MODE=inline`, `CORS_ORIGINS` set to the frontend origin.
+
+**Frontend project** — `VITE_API_URL` pointing at the API deployment. Vite inlines this at
+build time, so changing it requires a redeploy.
+
+</details>
+
+---
+
+## 🧠 Engineering notes
+
+<details open>
+<summary><b>Why a task queue?</b></summary>
+
+An LLM summarisation round-trip takes seconds. Doing it inside the request would hold an HTTP
+connection open and occupy a worker, so `/research` returns a `task_id` immediately and the
+client polls `/result/{task_id}`.
+
+</details>
+
+<details>
+<summary><b>Why history rows are keyed on <code>task_id</code></b></summary>
+
+An earlier version matched the most recent row with the same query text. Asking the same
+question twice silently overwrote the earlier report. The Celery task id is the only stable
+key, so `ResearchHistory.task_id` is now unique and indexed, and `/result` scopes its lookup
+to the requesting user — polling someone else's task returns 404.
+
+</details>
+
+<details>
+<summary><b>Why the calculator tool does not use <code>eval()</code></b></summary>
+
+The agent's tool input is LLM-generated. `calculate` parses the expression to an AST and walks
+it against an operator whitelist, rejecting names, calls and attribute access — a cleared
+`__builtins__` is a well-known bypassable sandbox. Exponents are capped too, so a
+seven-character input like `9**9**9` cannot pin a worker computing a 369-million-digit integer.
+
+</details>
+
+<details>
+<summary><b>Why the UI reads like a document</b></summary>
+
+A report is prose, not a chat transcript. The answer runs in one measured column of Literata at
+a 68-character measure with its sources as numbered notes in the margin. While a task runs, the
+research log shows only states the backend actually reports — sent, waiting, searching, ready —
+with an elapsed timer. No invented progress bar, and no invented source titles: the API returns
+bare URLs, so every source note is derived from its URL.
+
+</details>
+
+<details>
+<summary><b>Why LLM markdown is sanitised</b></summary>
+
+Model output is untrusted HTML-wise. `react-markdown` runs `rehype-sanitize`, and every
+external link carries `rel="noopener noreferrer"`.
+
+</details>
+
+---
+
+## 🧪 Tests
 
 ```bash
 pytest test_agent.py -v
 ```
 
-The unit tests mock both the web search and the Groq client, so they run offline with no API
-key and no network access:
+The unit tests mock both the web search and the Groq client, so they run **offline** with no
+API key and no network:
 
 ```
 test_agent.py::test_research_task_returns_correct_structure PASSED
-test_agent.py::test_research_task_handles_no_results PASSED
-test_agent.py::test_query_is_preserved_in_result PASSED
+test_agent.py::test_research_task_handles_no_results        PASSED
+test_agent.py::test_query_is_preserved_in_result            PASSED
 3 passed
 ```
 
-For a full end-to-end check against a running stack (API + worker + Redis + PostgreSQL):
+For a full check against a running stack:
 
 ```bash
 python test_api.py
 ```
 
 It signs up a throwaway user, submits a query, polls until the worker finishes, and prints the
-result with its sources.
-
----
-
-## 🎨 Frontend design
-
-The UI treats a finished report as a set document rather than a chat transcript: the answer
-runs in a single measured column of Literata at a 68-character measure, with its sources as
-numbered notes in the margin beside it. Interface text is Schibsted Grotesk. Both fonts are
-self-hosted, so no request goes to Google Fonts at runtime.
-
-While a task is running, the research log shows only states the backend actually reports —
-sent, waiting for a worker, searching and summarising, ready — with an elapsed timer. There is
-no invented progress bar, because the worker does not publish stages.
-
----
-
-## ☁️ Deployment
-
-The app runs on Vercel as two projects: the Vite frontend, and the FastAPI backend as a
-Python serverless function. Postgres is a free-tier Neon database.
-
-Vercel has no always-on process, so the Celery worker cannot run there — a queued task would
-never be consumed. Rather than fork the codebase, `research.run_research` holds the pipeline
-and `RESEARCH_MODE` selects how it is scheduled:
-
-| Mode | Where | Behaviour |
-|---|---|---|
-| `queue` (default) | local development | `/research` hands off to a Celery worker over Redis |
-| `inline` | Vercel | `/research` runs the pipeline in-request and stores the finished row |
-
-The API responses are identical in both modes, so the frontend is unchanged between them. A
-live run takes about 7 seconds, well inside the platform's function limit.
-
-Environment variables on the API project: `GROQ_API_KEY`, `GROQ_MODEL`, `SECRET_KEY`,
-`DATABASE_URL` (injected by the Neon integration), `RESEARCH_MODE=inline`, and `CORS_ORIGINS`
-set to the frontend's origin. The frontend project needs `VITE_API_URL` pointing at the API
-deployment, read at build time.
-
----
-
-## 📌 Design notes
-
-- **Why a task queue?** An LLM summarisation round-trip takes 10–30 seconds. Doing that inside
-  the request would hold an HTTP connection open and block the worker pool, so `/research`
-  returns a `task_id` immediately and the client polls `/result/{task_id}`.
-- **Why match history rows on `task_id`?** An earlier version matched the most recent row with
-  the same query text, which silently overwrote the wrong record when a user repeated a query.
-  The Celery task id is the only stable key.
-- **Why not `eval()` in the calculator tool?** The agent's tool input is LLM-generated. The
-  calculator parses the expression to an AST and walks it with an operator whitelist, rejecting
-  names, calls, and attribute access, and capping exponents so a short input like `9**9**9`
-  cannot pin a worker.
+report with its sources.
 
 ---
 
 ## 🔮 Roadmap
 
-- [x] Core RAG pipeline (standalone)
-- [x] Autonomous agent with web search (standalone)
+- [x] Core RAG pipeline *(standalone)*
+- [x] Autonomous agent with web search *(standalone)*
 - [x] Async task queue
 - [x] React dashboard
 - [x] User authentication
-- [x] Chat history per user
+- [x] Per-user history
+- [x] Live deployment
 - [ ] Wire the ReAct loop and retrieval into the live `/research` path
+- [ ] Rate limiting
 - [ ] Alembic migrations
 - [ ] Endpoint test coverage
-- [ ] Docker deployment
-- [ ] Cloud deployment (Render/Railway)
+- [ ] Docker Compose for one-command local setup
 
 ---
+
+<div align="center">
 
 ## 👨‍💻 Author
 
 **Mohit Kumar Thakur**
-- GitHub: [@Mohit-Kumar-Thakur](https://github.com/Mohit-Kumar-Thakur)
-- Target: AI/ML Engineer | Backend Engineer
 
----
+[![GitHub](https://img.shields.io/badge/GitHub-Mohit--Kumar--Thakur-181717?style=flat-square&logo=github)](https://github.com/Mohit-Kumar-Thakur)
 
-## 📄 License
+*AI/ML Engineer · Backend Engineer*
 
-MIT License — see [LICENSE](LICENSE).
+<br>
+
+Released under the [MIT License](LICENSE).
+
+**[▶ Try the live demo](https://ai-research-agent-omega-ten.vercel.app)**
+
+</div>
