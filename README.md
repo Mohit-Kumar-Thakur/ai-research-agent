@@ -4,6 +4,8 @@ An AI-powered research service that searches the web, summarises findings with a
 returns a structured report with sources — delivered through a JWT-authenticated FastAPI
 backend, a Celery/Redis task queue, and a React dashboard.
 
+**▶ Live demo: https://ai-research-agent-omega-ten.vercel.app**
+
 ![Tech Stack](https://img.shields.io/badge/Python-3.12-blue) ![FastAPI](https://img.shields.io/badge/FastAPI-0.135-green) ![React](https://img.shields.io/badge/React-18-61dafb) ![Groq](https://img.shields.io/badge/LLM-Groq-orange)
 
 ---
@@ -248,6 +250,30 @@ self-hosted, so no request goes to Google Fonts at runtime.
 While a task is running, the research log shows only states the backend actually reports —
 sent, waiting for a worker, searching and summarising, ready — with an elapsed timer. There is
 no invented progress bar, because the worker does not publish stages.
+
+---
+
+## ☁️ Deployment
+
+The app runs on Vercel as two projects: the Vite frontend, and the FastAPI backend as a
+Python serverless function. Postgres is a free-tier Neon database.
+
+Vercel has no always-on process, so the Celery worker cannot run there — a queued task would
+never be consumed. Rather than fork the codebase, `research.run_research` holds the pipeline
+and `RESEARCH_MODE` selects how it is scheduled:
+
+| Mode | Where | Behaviour |
+|---|---|---|
+| `queue` (default) | local development | `/research` hands off to a Celery worker over Redis |
+| `inline` | Vercel | `/research` runs the pipeline in-request and stores the finished row |
+
+The API responses are identical in both modes, so the frontend is unchanged between them. A
+live run takes about 7 seconds, well inside the platform's function limit.
+
+Environment variables on the API project: `GROQ_API_KEY`, `GROQ_MODEL`, `SECRET_KEY`,
+`DATABASE_URL` (injected by the Neon integration), `RESEARCH_MODE=inline`, and `CORS_ORIGINS`
+set to the frontend's origin. The frontend project needs `VITE_API_URL` pointing at the API
+deployment, read at build time.
 
 ---
 
