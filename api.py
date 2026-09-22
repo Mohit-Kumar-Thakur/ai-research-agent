@@ -4,6 +4,7 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, EmailStr, Field
 import json
+import uuid
 
 from config import settings
 from database import get_db, User, ResearchHistory, create_tables
@@ -11,8 +12,20 @@ from auth import (
     hash_password, verify_password,
     create_access_token, get_current_user
 )
-from tasks import research_agent_task
+from research import run_research
 import redis
+
+# Text stored for a run whose web search came back empty. Kept as a constant
+# so /result and /history agree on how to recognise it.
+NO_RESULTS = "No results found"
+
+INLINE = settings.research_mode == "inline"
+
+# Celery is only imported when it will actually be used. On a serverless host
+# there is no worker and no Redis, and importing the task module would pull in
+# a broker configuration that can never connect.
+if not INLINE:
+    from tasks import research_agent_task
 
 app = FastAPI(title="AI Research Agent API")
 
@@ -27,7 +40,7 @@ app.add_middleware(
 # Create tables on startup
 create_tables()
 
-redis_client = redis.Redis.from_url(settings.redis_url)
+redis_client = None if INLINE else redis.Redis.from_url(settings.redis_url)
 
 # ---- SCHEMAS ----
 class UserSignup(BaseModel):
@@ -123,6 +136,27 @@ def start_research(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    if INLINE:
+        # No worker exists here, so do the work now and store the finished
+        # result. The response shape is unchanged, so the frontend still polls
+        # /result once and immediately gets a completed task.
+        task_id = str(uuid.uuid4())
+        payload = run_research(request.query)
+        history = ResearchHistory(
+            user_id=current_user.id,
+            task_id=task_id,
+            query=request.query,
+            result=payload["result"],
+            sources=json.dumps(payload["sources"]),
+        )
+        db.add(history)
+        db.commit()
+        return TaskResponse(
+            task_id=task_id,
+            status="queued",
+            message=f"Research completed for: {request.query}",
+        )
+
     task = research_agent_task.delay(request.query)
 
     # Save to history immediately with pending status, keyed by task_id so the
@@ -157,6 +191,19 @@ def get_result(
     if history is None:
         raise HTTPException(status_code=404, detail="Task not found")
 
+    if INLINE:
+        # The row was written complete by /research; there is nothing to poll.
+        return {
+            "task_id": task_id,
+            "status": "completed",
+            "result": {
+                "status": "error" if history.result == NO_RESULTS else "completed",
+                "query": history.query,
+                "result": history.result,
+                "sources": json.loads(history.sources) if history.sources else [],
+            },
+        }
+
     task = research_agent_task.AsyncResult(task_id)
 
     if task.state == "SUCCESS":
@@ -189,7 +236,7 @@ def get_history(
 ):
     history = db.query(ResearchHistory).filter(
         ResearchHistory.user_id == current_user.id,
-        ResearchHistory.result.notin_(["pending", "failed"])
+        ResearchHistory.result.notin_(["pending", "failed", NO_RESULTS])
     ).order_by(ResearchHistory.created_at.desc()).limit(20).all()
 
     return [
@@ -205,8 +252,10 @@ def get_history(
 
 @app.get("/health")
 def health_check():
+    if INLINE:
+        return {"status": "healthy", "mode": "inline"}
     try:
         redis_client.ping()
-        return {"status": "healthy", "redis": "connected"}
+        return {"status": "healthy", "mode": "queue", "redis": "connected"}
     except redis.RedisError:
-        return {"status": "unhealthy", "redis": "disconnected"}
+        return {"status": "unhealthy", "mode": "queue", "redis": "disconnected"}

@@ -1,8 +1,8 @@
 from celery import Celery
-from groq import Groq
 from ddgs import DDGS
 
 from config import settings
+from research import run_research
 
 # Connect Celery to Redis
 celery_app = Celery(
@@ -10,8 +10,6 @@ celery_app = Celery(
     broker=settings.redis_url,      # Redis as message queue
     backend=settings.redis_url      # Redis stores results too
 )
-
-client = Groq(api_key=settings.groq_api_key)
 
 # ---- CELERY TASKS ----
 # The @celery_app.task decorator makes this run in background
@@ -22,51 +20,22 @@ def search_web_task(query: str) -> str:
     print(f"Worker: searching for '{query}'")
     with DDGS() as ddgs:
         results = list(ddgs.text(query, max_results=3))
-    
+
     if not results:
         return "No results found"
-    
+
     formatted = []
     for r in results:
         formatted.append(f"Title: {r['title']}\nSummary: {r['body']}")
-    
+
     return "\n\n".join(formatted)
 
 @celery_app.task
 def research_agent_task(user_query: str) -> dict:
-    """Full research agent running as background task"""
+    """Full research agent running as background task.
+
+    The work itself lives in research.run_research so the serverless
+    deployment, which has no worker, can call exactly the same code.
+    """
     print(f"Worker: starting research for '{user_query}'")
-    
-    # Step 1 - search web
-    with DDGS() as ddgs:
-        results = list(ddgs.text(user_query, max_results=3))
-    
-    if not results:
-        return {"status": "error", "result": "No results found"}
-    
-    context = "\n".join([f"- {r['title']}: {r['body']}" for r in results])
-    
-    # Step 2 - summarise with LLM
-    response = client.chat.completions.create(
-        model=settings.groq_model,
-        messages=[
-            {
-                "role": "system",
-                "content": "You are a research assistant. Summarise the search results into a clear, structured response."
-            },
-            {
-                "role": "user",
-                "content": f"Search results:\n{context}\n\nQuery: {user_query}"
-            }
-        ],
-        temperature=0.3
-    )
-    
-    summary = response.choices[0].message.content
-    
-    return {
-        "status": "completed",
-        "query": user_query,
-        "result": summary,
-        "sources": [r['href'] for r in results if 'href' in r]
-    }
+    return run_research(user_query)

@@ -7,8 +7,8 @@ from tasks import research_agent_task
 def test_research_task_returns_correct_structure():
     """Test that research task returns expected fields"""
     # Mock the web search and LLM so tests run without internet/API
-    with patch('tasks.DDGS') as mock_ddgs, \
-         patch('tasks.client') as mock_client:
+    with patch('research.DDGS') as mock_ddgs, \
+         patch('research.client') as mock_client:
         
         # Fake search results
         mock_ddgs.return_value.__enter__.return_value.text.return_value = [
@@ -36,7 +36,7 @@ def test_research_task_returns_correct_structure():
 
 def test_research_task_handles_no_results():
     """Test graceful handling when search returns nothing"""
-    with patch('tasks.DDGS') as mock_ddgs:
+    with patch('research.DDGS') as mock_ddgs:
         mock_ddgs.return_value.__enter__.return_value.text.return_value = []
         
         result = research_agent_task.run("xyzabc123nonsense")
@@ -46,8 +46,8 @@ def test_research_task_handles_no_results():
 
 def test_query_is_preserved_in_result():
     """Test that the original query appears in result"""
-    with patch('tasks.DDGS') as mock_ddgs, \
-         patch('tasks.client') as mock_client:
+    with patch('research.DDGS') as mock_ddgs, \
+         patch('research.client') as mock_client:
         
         mock_ddgs.return_value.__enter__.return_value.text.return_value = [
             {"title": "Test", "body": "Test body", "href": "https://test.com"}

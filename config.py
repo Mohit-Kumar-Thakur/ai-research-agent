@@ -32,6 +32,12 @@ class Settings(BaseSettings):
     # Celery / Redis
     redis_url: str = "redis://localhost:6379/0"
 
+    # How /research executes the work.
+    #   "queue"  — hand off to a Celery worker over Redis (local development)
+    #   "inline" — run it inside the request, for serverless hosts such as
+    #              Vercel where no always-on worker process exists
+    research_mode: str = "queue"
+
     # CORS — comma-separated list of allowed frontend origins
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
 
