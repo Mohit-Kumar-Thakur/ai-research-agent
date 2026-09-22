@@ -26,3 +26,8 @@ dist/
 
 .vercel
 .env*
+
+# Agent tooling installed by the Neon marketplace integration — not project source
+.agents/
+.claude/
+skills-lock.json
