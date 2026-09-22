@@ -11,7 +11,7 @@ backend, a Celery/Redis task queue, and a React dashboard.
 ## 🎯 What it does
 
 A user submits a research query → the request is queued to a background worker → the worker
-searches the web, feeds the results to Llama 3.3 70B via Groq, and returns a markdown summary
+searches the web, feeds the results to an LLM via Groq, and returns a markdown summary
 with source links → the frontend polls for the result and renders it. Every query is stored
 against the user's account and browsable from a history panel.
 
@@ -81,7 +81,7 @@ These were built while learning the underlying techniques. They run on their own
 | Database | PostgreSQL, SQLAlchemy |
 | Auth | JWT (python-jose), bcrypt via passlib |
 | Task Queue | Celery, Redis |
-| AI/LLM | Groq (Llama 3.3 70B) |
+| AI/LLM | Groq (`openai/gpt-oss-120b` by default, set via `GROQ_MODEL`) |
 | Vector DB | ChromaDB |
 | Embeddings | Sentence Transformers (all-MiniLM-L6-v2) |
 | Web Search | DDGS (DuckDuckGo Search) |
@@ -158,11 +158,21 @@ python -c "import secrets; print(secrets.token_hex(32))"
 
 ```
 GROQ_API_KEY=your-groq-key
+GROQ_MODEL=openai/gpt-oss-120b
 SECRET_KEY=the-generated-hex-string
 DATABASE_URL=postgresql://postgres:your-password@localhost:5432/research_agent
 REDIS_URL=redis://localhost:6379/0
 CORS_ORIGINS=http://localhost:3000
 ```
+
+> **Model availability:** Groq retires hosted models periodically, and this project
+> originally targeted `llama-3.3-70b-versatile`, which is no longer served. The model id is
+> configurable through `GROQ_MODEL` for that reason. To see what your key can use:
+>
+> ```bash
+> python -c "import os; from groq import Groq; print(*[m.id for m in Groq(api_key=os.environ['GROQ_API_KEY']).models.list().data], sep='
+')"
+> ```
 
 > **Note:** earlier commits in this repository contained a hardcoded database password and
 > JWT signing key. Both have been revoked and replaced with environment variables. If you

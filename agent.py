@@ -30,7 +30,7 @@ def summarise_text(text: str) -> str:
     """Summarise a long text into key points"""
     print(f"  [summarise] Summarising text...")
     response = client.chat.completions.create(
-        model="llama-3.3-70b-versatile",
+        model=settings.groq_model,
         messages=[
             {
                 "role": "system",
@@ -165,7 +165,7 @@ def run_agent(user_goal: str, max_steps: int = 8):
         
         # Ask LLM what to do next
         response = client.chat.completions.create(
-            model="llama-3.3-70b-versatile",
+            model=settings.groq_model,
             messages=messages,
             temperature=0.3
         )

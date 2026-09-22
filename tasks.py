@@ -48,7 +48,7 @@ def research_agent_task(user_query: str) -> dict:
     
     # Step 2 - summarise with LLM
     response = client.chat.completions.create(
-        model="llama-3.3-70b-versatile",
+        model=settings.groq_model,
         messages=[
             {
                 "role": "system",

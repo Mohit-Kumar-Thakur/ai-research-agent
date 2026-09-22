@@ -31,7 +31,7 @@ while True:
     
     # Send entire history to the model
     response = client.chat.completions.create(
-        model="llama-3.3-70b-versatile",
+        model="openai/gpt-oss-120b",
         messages=conversation_history,
         temperature=0.7
     )

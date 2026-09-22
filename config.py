@@ -17,6 +17,9 @@ class Settings(BaseSettings):
 
     # LLM
     groq_api_key: str
+    # Groq retires models periodically; keep this configurable so a retirement
+    # is an .env change rather than a code change.
+    groq_model: str = "openai/gpt-oss-120b"
 
     # Auth — generate with: python -c "import secrets; print(secrets.token_hex(32))"
     secret_key: str

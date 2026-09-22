@@ -9,6 +9,12 @@ import time
 
 import requests
 
+# LLM output routinely contains characters a Windows cp1252 console cannot
+# encode (narrow no-break spaces, dashes, quotes), which would crash the print
+# rather than the request. Force UTF-8 on the way out.
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
 BASE_URL = "http://127.0.0.1:8000"
 QUERY = "what is quantum computing?"
 
