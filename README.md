@@ -24,8 +24,12 @@ against the user's account and browsable from a history panel.
   stays responsive and multiple users can research concurrently
 - 🔐 **JWT authentication** — bcrypt-hashed passwords, bearer-token protected endpoints
 - 💬 **Per-user history** — every query and result persisted to PostgreSQL
-- 📋 **Markdown output** — results rendered with source links
-- 📱 **Dark-themed React dashboard** — built with Vite
+- 📋 **Sourced reports** — markdown rendered with numbered source notes in the margin
+- 🎙️ **Voice input** — dictate a question via the Web Speech API where the browser supports it
+- ⌨️ **Command palette** — Ctrl/⌘+K to jump to any past report or start new research
+- 🌗 **Light and dark themes** — follows the system setting, no flash on load
+- 📱 **Responsive** — a three-column reading layout on desktop, single column on mobile
+- ♿ **Keyboard accessible** — visible focus, landmarks, live regions, reduced-motion support
 
 ### Also in this repo (standalone, not yet wired into the live request path)
 
@@ -71,7 +75,8 @@ These were built while learning the underlying techniques. They run on their own
 
 | Layer | Technology |
 |---|---|
-| Frontend | React 18, Vite, Axios, React Markdown |
+| Frontend | React 18, Vite, React Router, TanStack Query, Tailwind CSS v4, Radix UI |
+| Frontend (content) | react-markdown + remark-gfm + rehype-sanitize, cmdk, sonner, lucide-react |
 | Backend | FastAPI, Python 3.12 |
 | Database | PostgreSQL, SQLAlchemy |
 | Auth | JWT (python-jose), bcrypt via passlib |
@@ -88,11 +93,16 @@ These were built while learning the underlying techniques. They run on their own
 
 ```
 ai-research-agent/
-├── frontend/              # React + Vite dashboard
-│   ├── src/
-│   │   ├── App.jsx        # Main view, polling, history
-│   │   ├── api.js         # Axios client + JWT interceptor
-│   │   └── components/    # AuthForm, ResultView
+├── frontend/              # React + Vite dashboard ("Reading Room" UI)
+│   ├── AUDIT.md           # Pre-redesign baseline
+│   └── src/
+│       ├── App.jsx        # Router + providers
+│       ├── styles/        # tokens.css, global.css, prose.css
+│       ├── api/           # axios client, interceptors, endpoint wrappers
+│       ├── hooks/         # auth, task polling, history, speech, theme
+│       ├── components/    # layout, composer, report, palette
+│       ├── pages/         # login, signup, new, task, saved report, 404
+│       └── lib/           # source URLs, date grouping, markdown export
 ├── api.py                 # FastAPI app and endpoints
 ├── auth.py                # Password hashing, JWT issue/verify
 ├── database.py            # SQLAlchemy models and session
@@ -151,7 +161,7 @@ GROQ_API_KEY=your-groq-key
 SECRET_KEY=the-generated-hex-string
 DATABASE_URL=postgresql://postgres:your-password@localhost:5432/research_agent
 REDIS_URL=redis://localhost:6379/0
-CORS_ORIGINS=http://localhost:5173
+CORS_ORIGINS=http://localhost:3000
 ```
 
 > **Note:** earlier commits in this repository contained a hardcoded database password and
@@ -181,13 +191,13 @@ celery -A tasks worker --loglevel=info --pool=solo
 **Terminal 3:**
 ```bash
 cd frontend
-cp .env.example .env     # optional; defaults to http://127.0.0.1:8000
+cp .env.example .env     # optional; defaults to http://localhost:8000
 npm install
 npm run dev
 ```
 
 ### 7. Open the app
-Go to [http://localhost:5173](http://localhost:5173), create an account, and run a query.
+Go to [http://localhost:3000](http://localhost:3000), create an account, and run a query.
 
 ---
 
@@ -215,6 +225,19 @@ python test_api.py
 
 It signs up a throwaway user, submits a query, polls until the worker finishes, and prints the
 result with its sources.
+
+---
+
+## 🎨 Frontend design
+
+The UI treats a finished report as a set document rather than a chat transcript: the answer
+runs in a single measured column of Literata at a 68-character measure, with its sources as
+numbered notes in the margin beside it. Interface text is Schibsted Grotesk. Both fonts are
+self-hosted, so no request goes to Google Fonts at runtime.
+
+While a task is running, the research log shows only states the backend actually reports —
+sent, waiting for a worker, searching and summarising, ready — with an elapsed timer. There is
+no invented progress bar, because the worker does not publish stages.
 
 ---
 
